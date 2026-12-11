@@ -10,13 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { notify } from "@/lib/notify";
 import { MessageLink } from "@/app/components/MessageLink";
-
-function parseDate(str) {
-  if (!str) return null;
-  const [m, d, y] = str.split("/");
-  if (!m || !d || !y) return null;
-  return new Date(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
-}
+import { parseRegattaDate, isUpcomingRegatta, sortRegattas } from "@/lib/regatta-dates";
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
@@ -24,7 +18,7 @@ function groupByMonth(invitations) {
   const groups = [];
   const seen = {};
   for (const inv of invitations) {
-    const date = parseDate(inv.regattas?.date);
+    const date = parseRegattaDate(inv.regattas?.date);
     const key = date ? `${date.getFullYear()}-${date.getMonth()}` : "no-date";
     const label = date ? MONTHS[date.getMonth()] : "No Date";
     if (!seen[key]) {
@@ -57,14 +51,18 @@ function WithdrawModal({ invitation, onConfirm, onClose }) {
 function InvitationCard({ invitation, onApply, onDecline, onWithdraw, onDismiss }) {
   const regatta = invitation.regattas;
   const boat = regatta?.boat_profiles;
-  const date = parseDate(regatta?.date);
-  const day = date ? date.getDate() : null;
+  const date = parseRegattaDate(regatta?.date);
+  const endDate = parseRegattaDate(regatta?.end_date);
+  const isRange = !!(date && endDate && endDate > date);
+  // One day: "13". Multi-day: "13–14"
+  const day = date ? date.getDate() + (isRange ? "–" + endDate.getDate() : "") : null;
   const isPending = invitation.status === "pending";
   const isApplied = invitation.status === "applied";
   const isAccepted = invitation.status === "accepted";
   const isCancelled = invitation.status === "cancelled";
   const isDeclined = invitation.status === "declined";
-  const isPast = date && date < new Date();
+  // A multi-day regatta is past only once its last day is over
+  const isPast = !!date && !isUpcomingRegatta(regatta);
 
   // Find level from regatta_positions
   const posLevel = (regatta?.regatta_positions || []).find(p => p.id === invitation.position_id)?.level;
@@ -75,7 +73,7 @@ function InvitationCard({ invitation, onApply, onDecline, onWithdraw, onDismiss 
       <div className="flex items-start gap-3 mb-3">
         <div className="flex-shrink-0 flex items-center justify-center rounded-xl" style={{ width: 52, height: 52, backgroundColor: "#799FD8" }}>
           {day
-            ? <span className="text-[22px] font-bold text-white leading-none">{day}</span>
+            ? <span className={`font-bold text-white leading-none ${isRange ? "text-[15px]" : "text-[22px]"}`}>{day}</span>
             : <IconCalendar size={22} color="white" />}
         </div>
         <div className="flex-1 min-w-0">
@@ -201,24 +199,15 @@ export default function CrewRegattas() {
   }, [user]);
 
   function sortByRegattaDate(list) {
-    const now = new Date();
-    return [...list].sort((a, b) => {
-      const da = parseDate(a.regattas?.date);
-      const db = parseDate(b.regattas?.date);
-      if (!da && !db) return 0;
-      if (!da) return 1;
-      if (!db) return -1;
-      const aUp = da >= now, bUp = db >= now;
-      if (aUp && !bUp) return -1;
-      if (!aUp && bUp) return 1;
-      return aUp ? da - db : db - da;
-    });
+    // Same order as everywhere else, keyed on each invitation's regatta
+    const order = sortRegattas(list.map((i) => i.regattas));
+    return [...list].sort((a, b) => order.indexOf(a.regattas) - order.indexOf(b.regattas));
   }
 
   async function loadInvitations() {
     const { data } = await supabase
       .from("invitations")
-      .select(`*, regattas(id, name, date, location, yacht_club, boat_id, boat_profiles(boat_name, photo_url, boat_class, home_port, skipper_name, skipper_photo_url), regatta_positions(id, level))`)
+      .select(`*, regattas(id, name, date, end_date, location, yacht_club, boat_id, boat_profiles(boat_name, photo_url, boat_class, home_port, skipper_name, skipper_photo_url), regatta_positions(id, level))`)
       .eq("crew_id", user.id)
       .in("status", ["pending", "applied", "accepted", "declined", "cancelled"]);
     // Regattas of suspended boats are hidden, so drop their invitations too

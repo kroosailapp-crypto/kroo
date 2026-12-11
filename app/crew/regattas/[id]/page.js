@@ -1,4 +1,5 @@
 "use client";
+import { formatRegattaRange } from "@/lib/regatta-dates";
 import { useState, use, useEffect } from "react";
 import Link from "next/link";
 import {
@@ -163,7 +164,7 @@ export default function CrewRegattaDetail({ params }) {
         <div className="px-4 pt-2 pb-4">
           {(regatta.date || regatta.location) && (
             <p className="text-xs text-gray-400 mb-0.5">
-              {[regatta.date, regatta.location].filter(Boolean).join(", ")}
+              {[formatRegattaRange(regatta, { short: true }), regatta.location].filter(Boolean).join(", ")}
             </p>
           )}
           <p className="text-xl font-bold text-gray-900">{regatta.name}</p>

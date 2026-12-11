@@ -16,43 +16,24 @@ import CrewNavFooter from "@/app/components/CrewNavFooter";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { fetchAdminIds } from "@/lib/fetch-admin-ids";
+import { parseRegattaDate, sortRegattas } from "@/lib/regatta-dates";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-function parseDate(str) {
-  if (!str) return null;
-  const [m, d, y] = str.split("/");
-  if (!m || !d || !y) return null;
-  return new Date(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
-}
 
 function monthName(date) {
   return date.toLocaleString("default", { month: "long" });
 }
 
 function groupRegattasByMonth(regattas) {
-  // Sort: upcoming soonest first, past most recently first, no-date last
-  const now = new Date();
-  const sorted = [...regattas].sort((a, b) => {
-    const da = parseDate(a.date);
-    const db = parseDate(b.date);
-    if (!da && !db) return 0;
-    if (!da) return 1;
-    if (!db) return -1;
-    const aUp = da >= now;
-    const bUp = db >= now;
-    if (aUp && !bUp) return -1;
-    if (!aUp && bUp) return 1;
-    if (aUp && bUp) return da - db; // soonest upcoming first
-    return db - da;                 // most recently past first
-  });
+  // Upcoming (incl. underway) soonest first, past most recent first, no-date last
+  const sorted = sortRegattas(regattas);
 
   const groups = [];
   let curMonthKey = null;
   let curGroup = null;
 
   for (const reg of sorted) {
-    const date = parseDate(reg.date);
+    const date = parseRegattaDate(reg.date);
     const monthKey = date
       ? `${date.getFullYear()}-${date.getMonth()}`
       : "no-date";
@@ -177,7 +158,12 @@ function BoatCard({ boat }) {
 
 function RegattaCard({ regatta }) {
   const date = regatta.parsedDate;
-  const day = date ? date.getDate().toString().padStart(2, "0") : null;
+  const end = parseRegattaDate(regatta.end_date);
+  const isRange = !!(date && end && end > date);
+  // One day: "13". Multi-day: "13–14" (or "30–02" across a month end)
+  const day = date
+    ? date.getDate().toString().padStart(2, "0") + (isRange ? "–" + end.getDate().toString().padStart(2, "0") : "")
+    : null;
 
   const openPositions = (regatta.regatta_positions || []).filter((p) => p.status === "open");
   const boat = regatta.boat_profiles;
@@ -191,7 +177,7 @@ function RegattaCard({ regatta }) {
       <div className="flex items-center gap-3 px-4 pt-4 pb-3">
         {day && (
           <div className="flex items-center justify-center rounded-xl flex-shrink-0" style={{ width: 52, height: 52, backgroundColor: "#0161F0" }}>
-            <span className="text-white font-bold text-xl leading-none">{day}</span>
+            <span className={`text-white font-bold leading-none ${isRange ? "text-[15px]" : "text-xl"}`}>{day}</span>
           </div>
         )}
         <div className="flex-1 min-w-0">
@@ -251,7 +237,7 @@ export default function CrewFeedPage() {
       const [{ data: boatData }, { data: regattaData }, adminIdList] = await Promise.all([
         supabase.from("boat_profiles").select("*").order("created_at", { ascending: false }),
         supabase.from("regattas").select(`
-          id, name, date, location, boat_id,
+          id, name, date, end_date, location, boat_id,
           regatta_positions(id, role, level, status),
           boat_profiles(id, boat_name, photo_url, boat_class, home_port, skipper_name, skipper_photo_url)
         `),

@@ -7,15 +7,7 @@ import BoatNavFooter from "@/app/components/BoatNavFooter";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { notify } from "@/lib/notify";
-
-function formatRegattaDate(str) {
-  if (!str) return "";
-  const [m, d, y] = str.split("/");
-  if (!m || !d || !y) return str;
-  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const month = months[parseInt(m, 10) - 1] || m;
-  return `${month} ${parseInt(d, 10)}, ${y}`;
-}
+import { formatRegattaRange, isUpcomingRegatta, sortRegattas } from "@/lib/regatta-dates";
 
 function CancelRegattaModal({ regatta, onConfirm, onClose }) {
   return (
@@ -50,7 +42,7 @@ function RegattaCard({ regatta, onCancel, isPast }) {
     <div className="rounded-2xl overflow-hidden" style={{ backgroundColor: isPast ? "#efefef" : "#fff", boxShadow: isPast ? "none" : "0 1px 6px rgba(0,0,0,0.07)" }}>
       <div className="px-4 pt-4 pb-3">
         {regatta.date && (
-          <p className="text-[13px] text-gray-400 mb-0.5">{formatRegattaDate(regatta.date)}</p>
+          <p className="text-[13px] text-gray-400 mb-0.5">{formatRegattaRange(regatta)}</p>
         )}
         <p className="text-[22px] font-bold text-gray-900 leading-tight mb-0.5">{regatta.name}</p>
         {(regatta.location || regatta.yacht_club) && (
@@ -146,36 +138,12 @@ export default function BoatRegattas() {
     loadRegattas();
   }, [user]);
 
-  function parseDate(str) {
-    if (!str) return null;
-    const [m, d, y] = str.split("/");
-    if (!m || !d || !y) return null;
-    return new Date(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
-  }
-
-  function sortByDate(list) {
-    const now = new Date();
-    return [...list].sort((a, b) => {
-      const da = parseDate(a.date);
-      const db = parseDate(b.date);
-      if (!da && !db) return 0;
-      if (!da) return 1;
-      if (!db) return -1;
-      const aUp = da >= now;
-      const bUp = db >= now;
-      if (aUp && !bUp) return -1;
-      if (!aUp && bUp) return 1;
-      if (aUp && bUp) return da - db;
-      return db - da;
-    });
-  }
-
   async function loadRegattas() {
     const { data } = await supabase
       .from("regattas")
       .select("*, regatta_positions(*), invitations(status, seen_by_boat, position_id, crew_id, crew_profiles(name, avatar_url))")
       .eq("boat_id", user.id);
-    setRegattaList(sortByDate(data || []));
+    setRegattaList(sortRegattas(data || []));
     setLoading(false);
   }
 
@@ -187,7 +155,6 @@ export default function BoatRegattas() {
     setCancelTarget(null);
   }
 
-  const now = new Date();
   const q = query.toLowerCase().trim();
   const filtered = q
     ? regattaList.filter((r) =>
@@ -196,14 +163,8 @@ export default function BoatRegattas() {
       )
     : regattaList;
 
-  const upcoming = filtered.filter((r) => {
-    const d = parseDate(r.date);
-    return !d || d >= now;
-  });
-  const past = filtered.filter((r) => {
-    const d = parseDate(r.date);
-    return d && d < now;
-  });
+  const upcoming = filtered.filter((r) => isUpcomingRegatta(r));
+  const past = filtered.filter((r) => !isUpcomingRegatta(r));
 
   return (
     <div className="flex flex-col min-h-screen pb-20" style={{ backgroundColor: "#f5f5f5" }}>

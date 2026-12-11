@@ -1,4 +1,5 @@
 "use client";
+import { formatRegattaRange, sortRegattas } from "@/lib/regatta-dates";
 import { useState, use, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
@@ -186,25 +187,7 @@ export default function BoatPublicProfile({ params }) {
       ]);
       if (boat) setProfile(boat);
       if (regs) {
-        const now = new Date();
-        const parseDate = (str) => {
-          if (!str) return null;
-          const [m, d, y] = str.split("/");
-          if (!m || !d || !y) return null;
-          return new Date(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
-        };
-        const sorted = [...regs].sort((a, b) => {
-          const da = parseDate(a.date);
-          const db = parseDate(b.date);
-          if (!da && !db) return 0;
-          if (!da) return 1;
-          if (!db) return -1;
-          const aUp = da >= now;
-          const bUp = db >= now;
-          if (aUp && !bUp) return -1;
-          if (!aUp && bUp) return 1;
-          return aUp ? da - db : db - da;
-        });
+        const sorted = sortRegattas(regs);
         setRegattas(sorted);
 
         // Fetch accepted invitations to show confirmed sailors on filled positions
@@ -358,14 +341,6 @@ export default function BoatPublicProfile({ params }) {
   const openCount = regattas.reduce((sum, r) =>
     sum + (r.regatta_positions || []).filter(p => p.status === "open").length, 0);
 
-  function formatRegattaDate(str) {
-    if (!str) return null;
-    const [m, d, y] = str.split("/");
-    if (!m || !d || !y) return str;
-    const date = new Date(`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`);
-    return date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-  }
-
   return (
     <div className="flex flex-col min-h-screen pb-20" style={{ backgroundColor: "#f5f5f5" }}>
       {showModal && <ApplyModal boatName={profile.boat_name} onClose={() => setShowModal(false)} />}
@@ -484,7 +459,7 @@ export default function BoatPublicProfile({ params }) {
           if (allPositions.length === 0) return null;
           return (
             <div key={regatta.id} className="bg-white rounded-2xl px-4 py-4" style={{ boxShadow: "0 1px 6px rgba(0,0,0,0.07)" }}>
-              {regatta.date && <p className="text-[13px] text-gray-400 mb-1">{formatRegattaDate(regatta.date)}</p>}
+              {regatta.date && <p className="text-[13px] text-gray-400 mb-1">{formatRegattaRange(regatta)}</p>}
               <p className="text-[20px] font-bold text-gray-900 leading-tight mb-1">{regatta.name}</p>
               {(regatta.location || regatta.venue) && (
                 <p className="text-[14px] text-gray-400 mb-3">

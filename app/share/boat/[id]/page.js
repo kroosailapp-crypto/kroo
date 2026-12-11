@@ -3,25 +3,13 @@ import { IconAnchor, IconUser, IconLock } from "@tabler/icons-react";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { RedirectIfSignedIn, GateButton } from "../../ShareActions";
 import ZoomableImage from "@/app/components/ZoomableImage";
+import { formatRegattaRange, isUpcomingRegatta, regattaStartTime } from "@/lib/regatta-dates";
 
 // Never cache: turning "public profile" off must take effect immediately.
 export const dynamic = "force-dynamic";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://app.kroofinder.com";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function parseDate(str) {
-  if (!str) return null;
-  const [m, d, y] = str.split("/");
-  if (!m || !d || !y) return null;
-  const date = new Date(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
-  return isNaN(date) ? null : date;
-}
-
-function formatDate(str) {
-  const d = parseDate(str);
-  return d ? d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : str;
-}
 
 // Only whitelisted fields ever leave the server. Contact details, the "about"
 // text and everything else stay behind the sign-up wall.
@@ -42,18 +30,17 @@ async function getPublicBoat(id) {
 
   const { data: regs, error: regsError } = await supabaseAdmin
     .from("regattas")
-    .select("id, name, date, location, regatta_positions(role, level, status)")
+    .select("id, name, date, end_date, location, regatta_positions(role, level, status)")
     .eq("boat_id", id)
     .order("created_at");
   if (regsError) console.error("Share page: could not load regattas", regsError);
 
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
   const regattas = (regs || [])
     .map((r) => ({
       id: r.id,
       name: r.name,
       date: r.date,
+      end_date: r.end_date,
       location: r.location,
       open: (r.regatta_positions || [])
         .filter((p) => p.status === "open")
@@ -61,11 +48,8 @@ async function getPublicBoat(id) {
         .sort((a, b) => a.role.localeCompare(b.role)),
     }))
     .filter((r) => r.open.length > 0)
-    .filter((r) => {
-      const d = parseDate(r.date);
-      return !d || d >= now;
-    })
-    .sort((a, b) => (parseDate(a.date) || Infinity) - (parseDate(b.date) || Infinity))
+    .filter((r) => isUpcomingRegatta(r))
+    .sort((a, b) => regattaStartTime(a) - regattaStartTime(b))
     .slice(0, 6);
 
   return { boat, regattas };
@@ -195,7 +179,7 @@ export default async function SharedBoatPage({ params }) {
         {/* Open positions */}
         {regattas.map((regatta) => (
           <div key={regatta.id} className="bg-white rounded-2xl px-4 py-4" style={{ boxShadow: "0 1px 6px rgba(0,0,0,0.07)" }}>
-            {regatta.date && <p className="text-[13px] text-gray-400 mb-1">{formatDate(regatta.date)}</p>}
+            {regatta.date && <p className="text-[13px] text-gray-400 mb-1">{formatRegattaRange(regatta)}</p>}
             <p className="text-[20px] font-bold text-gray-900 leading-tight mb-1">{regatta.name}</p>
             {regatta.location && (
               <p className="text-[14px] text-gray-400 mb-3">{regatta.location}</p>

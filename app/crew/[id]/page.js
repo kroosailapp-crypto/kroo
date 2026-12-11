@@ -15,6 +15,7 @@ import BoatNavFooter from "@/app/components/BoatNavFooter";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { notify } from "@/lib/notify";
+import { formatRegattaRange, isUpcomingRegatta, sortRegattas } from "@/lib/regatta-dates";
 import { MessageLink, MessageHint } from "@/app/components/MessageLink";
 import ZoomableImage from "@/app/components/ZoomableImage";
 
@@ -76,7 +77,7 @@ function InviteDrawer({ sailorName, regattas, invitedRegattaIds = [], onInvite, 
                         </p>
                         {r.date && (
                           <p className="text-xs mt-0.5" style={{ color: selected ? "#ccc" : "#aaa" }}>
-                            {r.date}
+                            {formatRegattaRange(r, { short: true })}
                           </p>
                         )}
                       </div>
@@ -323,17 +324,7 @@ export default function CrewPublicProfile({ params }) {
         supabase.from("regattas").select("*, regatta_positions(*)").eq("boat_id", user.id),
         supabase.from("invitations").select("regatta_id").eq("crew_id", id),
       ]);
-      const now = new Date();
-      now.setHours(0, 0, 0, 0);
-      const future = (data || []).filter((r) => {
-        if (!r.date) return true;
-        const [m, d, y] = r.date.split("/");
-        if (!m || !d || !y) return true;
-        return new Date(`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`) >= now;
-      }).sort((a, b) => {
-        const parse = (s) => { if (!s) return 0; const [m,d,y] = s.split("/"); return new Date(`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`); };
-        return parse(a.date) - parse(b.date);
-      });
+      const future = sortRegattas((data || []).filter((r) => isUpcomingRegatta(r)));
       setMyRegattas(future);
       setExistingInviteRegattaIds((invData || []).map((i) => i.regatta_id));
     }

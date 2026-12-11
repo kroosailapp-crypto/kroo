@@ -19,6 +19,8 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { notify } from "@/lib/notify";
 import { MessageLink } from "@/app/components/MessageLink";
+import RegattaDateFields, { useRegattaDates } from "@/app/components/RegattaDateFields";
+import { formatRegattaRange, isUpcomingRegatta } from "@/lib/regatta-dates";
 
 const POSITIONS = [
   "Helm", "Tactician", "Navigator", "Mainsail Trimmer",
@@ -27,15 +29,6 @@ const POSITIONS = [
 ];
 
 const LEVELS = ["All levels", "Entry Level", "Mid Level", "Advanced"];
-
-function formatRegattaDate(str) {
-  if (!str) return "";
-  const [m, d, y] = str.split("/");
-  if (!m || !d || !y) return str;
-  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const month = months[parseInt(m, 10) - 1] || m;
-  return `${month} ${parseInt(d, 10)}, ${y}`;
-}
 
 function UnselectCrewModal({ crewName, onConfirm, onClose }) {
   return (
@@ -185,9 +178,7 @@ export default function RegattaDetail({ params }) {
   const [collapsedOthers, setCollapsedOthers] = useState({});
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState("");
-  const [editMonth, setEditMonth] = useState("");
-  const [editDay, setEditDay] = useState("");
-  const [editYear, setEditYear] = useState("");
+  const editDates = useRegattaDates();
   const [editLocation, setEditLocation] = useState("");
   const [editYachtClub, setEditYachtClub] = useState("");
   const [editSaving, setEditSaving] = useState(false);
@@ -276,19 +267,18 @@ export default function RegattaDetail({ params }) {
   }
 
   function openEdit() {
-    const [m = "", d = "", y = ""] = (regatta.date || "").split("/");
     setEditName(regatta.name || "");
-    setEditMonth(m); setEditDay(d); setEditYear(y);
+    editDates.reset(regatta);
     setEditLocation(regatta.location || "");
     setEditYachtClub(regatta.yacht_club || "");
     setEditing(true);
   }
 
   async function handleSaveEdit() {
-    if (!editName.trim()) return;
+    if (!editName.trim() || !editDates.valid) return;
     setEditSaving(true);
-    const date = [editMonth, editDay, editYear].filter(Boolean).join("/") || null;
-    const { data: updated } = await supabase.from("regattas").update({ name: editName.trim(), date, location: editLocation.trim() || null, yacht_club: editYachtClub.trim() || null }).eq("id", id).select().single();
+    const { date, endDate } = editDates;
+    const { data: updated } = await supabase.from("regattas").update({ name: editName.trim(), date, end_date: endDate, location: editLocation.trim() || null, yacht_club: editYachtClub.trim() || null }).eq("id", id).select().single();
     if (updated) setRegatta(updated);
     setEditSaving(false);
     setEditing(false);
@@ -296,8 +286,8 @@ export default function RegattaDetail({ params }) {
 
   if (loading) return <div className="flex items-center justify-center min-h-screen"><p className="text-sm text-gray-400">Loading…</p></div>;
 
-  const regattaDate = regatta?.date ? (() => { const [m,d,y] = regatta.date.split("/"); return new Date(`${y}-${m?.padStart(2,"0")}-${d?.padStart(2,"0")}`); })() : null;
-  const isPast = regattaDate && regattaDate < new Date();
+  // A multi-day regatta counts as past only once its last day is over
+  const isPast = !!regatta?.date && !isUpcomingRegatta(regatta);
 
   if (!regatta) return (
     <div className="flex flex-col min-h-screen bg-white pb-20">
@@ -347,19 +337,12 @@ export default function RegattaDetail({ params }) {
                 className="w-full px-4 py-2.5 rounded-2xl text-sm text-gray-900 border outline-none placeholder-gray-400" style={{ borderColor: "#e0e0e0" }} />
               <YachtClubInput value={editYachtClub} onChange={setEditYachtClub} placeholder="Yacht Club"
                 className="w-full px-4 py-2.5 rounded-2xl text-sm text-gray-900 border outline-none placeholder-gray-400" style={{ borderColor: "#e0e0e0" }} />
-              <div className="flex gap-2">
-                {[{ val: editMonth, set: setEditMonth, ph: "MM", max: 2, w: "w-14" },
-                  { val: editDay, set: setEditDay, ph: "DD", max: 2, w: "w-14" },
-                  { val: editYear, set: setEditYear, ph: "YYYY", max: 4, w: "w-20" }].map(({ val, set, ph, max, w }) => (
-                  <input key={ph} value={val} onChange={(e) => set(e.target.value.replace(/\D/g, ""))} placeholder={ph} maxLength={max} inputMode="numeric"
-                    className={`${w} px-2 py-2.5 rounded-2xl text-sm text-center text-gray-900 border outline-none placeholder-gray-400`} style={{ borderColor: "#e0e0e0" }} />
-                ))}
-              </div>
+              <RegattaDateFields dates={editDates} compact />
               <div className="flex gap-2 mt-1">
                 <button onClick={() => setEditing(false)} className="flex-1 py-2 rounded-2xl text-sm font-semibold border" style={{ color: "#666", borderColor: "#e0e0e0" }}>Cancel</button>
-                <button onClick={handleSaveEdit} disabled={!editName.trim() || editSaving}
+                <button onClick={handleSaveEdit} disabled={!editName.trim() || !editDates.valid || editSaving}
                   className="flex-1 py-2 rounded-2xl text-sm font-semibold text-white"
-                  style={{ backgroundColor: editName.trim() && !editSaving ? "#0161F0" : "#c0c0c0" }}>
+                  style={{ backgroundColor: editName.trim() && editDates.valid && !editSaving ? "#0161F0" : "#c0c0c0" }}>
                   {editSaving ? "Saving…" : "Save"}
                 </button>
               </div>
@@ -368,7 +351,7 @@ export default function RegattaDetail({ params }) {
             <>
               <div className="flex items-start justify-between mb-0.5">
                 {regatta.date
-                  ? <p className="text-[13px] text-gray-400">{formatRegattaDate(regatta.date)}</p>
+                  ? <p className="text-[13px] text-gray-400">{formatRegattaRange(regatta)}</p>
                   : <span />}
                 {!isPast && <button onClick={openEdit} className="text-[15px] font-semibold flex-shrink-0 ml-2" style={{ color: "#0161F0" }}>Edit</button>}
               </div>

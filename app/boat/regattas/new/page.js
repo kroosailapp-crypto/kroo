@@ -7,6 +7,7 @@ import BoatNavFooter from "@/app/components/BoatNavFooter";
 import LocationInput from "@/app/components/LocationInput";
 import YachtClubInput from "@/app/components/YachtClubInput";
 import RegattaNameInput from "@/app/components/RegattaNameInput";
+import RegattaDateFields, { useRegattaDates } from "@/app/components/RegattaDateFields";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 
@@ -117,7 +118,7 @@ function AddPositionModal({ onAdd, onClose }) {
         <button
           onClick={handleAdd}
           disabled={!role}
-          className="w-full lg:w-auto py-3.5 rounded-2xl text-sm font-semibold text-white mt-1"
+          className="w-full lg:w-auto px-6 py-3.5 rounded-2xl text-sm font-semibold text-white mt-1"
           style={{ backgroundColor: role ? "#0161F0" : "#c0c0c0" }}
         >
           Add position
@@ -133,9 +134,7 @@ export default function CreateRegatta() {
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
   const [yachtClub, setYachtClub] = useState("");
-  const [month, setMonth] = useState("");
-  const [day, setDay] = useState("");
-  const [year, setYear] = useState("");
+  const dates = useRegattaDates();
   const [website, setWebsite] = useState("");
   const [positions, setPositions] = useState([]);
   const [showModal, setShowModal] = useState(false);
@@ -151,19 +150,19 @@ export default function CreateRegatta() {
     setShowModal(false);
   }
 
-  const isValid = name.trim() && location.trim() && month && day && year;
+  const isValid = name.trim() && location.trim() && dates.valid;
 
   async function handleSave() {
     if (!isValid || !user) return;
     setSaving(true);
     setError("");
 
-    const date = [month, day, year].filter(Boolean).join("/") || null;
+    const { date, endDate } = dates;
 
     // 1. Insert regatta
     const { data: regatta, error: regattaError } = await supabase
       .from("regattas")
-      .insert({ boat_id: user.id, name: name.trim(), date, location: location.trim() || null, yacht_club: yachtClub.trim() || null })
+      .insert({ boat_id: user.id, name: name.trim(), date, end_date: endDate, location: location.trim() || null, yacht_club: yachtClub.trim() || null })
       .select()
       .single();
 
@@ -235,54 +234,14 @@ export default function CreateRegatta() {
           style={{ borderColor: "#e0e0e0" }}
         />
 
-        {/* Date */}
-        <div>
-          <p className="text-sm text-gray-700 font-medium mb-2">Date *</p>
-          <div className="flex gap-2">
-            <div className="flex flex-col items-center gap-1">
-              <input
-                value={month}
-                onChange={(e) => setMonth(e.target.value)}
-                placeholder="05"
-                maxLength={2}
-                inputMode="numeric"
-                className="w-16 px-3 py-3.5 rounded-2xl text-sm text-center text-gray-900 border outline-none placeholder-gray-400"
-                style={{ borderColor: "#e0e0e0" }}
-              />
-              <p className="text-xs text-gray-400">Month</p>
-            </div>
-            <div className="flex flex-col items-center gap-1">
-              <input
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
-                placeholder="12"
-                maxLength={2}
-                inputMode="numeric"
-                className="w-16 px-3 py-3.5 rounded-2xl text-sm text-center text-gray-900 border outline-none placeholder-gray-400"
-                style={{ borderColor: "#e0e0e0" }}
-              />
-              <p className="text-xs text-gray-400">Day</p>
-            </div>
-            <div className="flex flex-col items-center gap-1">
-              <input
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                placeholder="2026"
-                maxLength={4}
-                inputMode="numeric"
-                className="w-24 px-3 py-3.5 rounded-2xl text-sm text-center text-gray-900 border outline-none placeholder-gray-400"
-                style={{ borderColor: "#e0e0e0" }}
-              />
-              <p className="text-xs text-gray-400">Year</p>
-            </div>
-          </div>
-        </div>
+        {/* Date (one day, or a range for multi-day regattas) */}
+        <RegattaDateFields dates={dates} />
 
         {/* Website */}
         <input
           value={website}
           onChange={(e) => setWebsite(e.target.value)}
-          placeholder="Website"
+          placeholder="Regatta Website"
           inputMode="url"
           className="w-full lg:w-auto px-4 py-3.5 rounded-2xl text-sm text-gray-900 border outline-none placeholder-gray-400"
           style={{ borderColor: "#e0e0e0" }}
@@ -328,7 +287,7 @@ export default function CreateRegatta() {
         <button
           onClick={handleSave}
           disabled={!isValid || saving}
-          className="w-full lg:w-auto py-3.5 rounded-2xl text-sm font-semibold text-white"
+          className="w-full lg:w-auto px-6 py-3.5 rounded-2xl text-sm font-semibold text-white"
           style={{ backgroundColor: isValid && !saving ? "#0161F0" : "#c0c0c0" }}
         >
           {saving ? "Saving…" : "Save Regatta"}

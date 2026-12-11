@@ -1,4 +1,5 @@
 "use client";
+import { formatRegattaRange, sortRegattas } from "@/lib/regatta-dates";
 import { useState, useEffect, useRef } from "react";
 import ProfileSwitcher from "@/app/components/ProfileSwitcher";
 import Link from "next/link";
@@ -77,15 +78,6 @@ function DeleteProfileModal({ onConfirm, onClose }) {
   );
 }
 
-function formatRegattaDate(str) {
-  if (!str) return "";
-  const [m, d, y] = str.split("/");
-  if (!m || !d || !y) return str;
-  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  const month = months[parseInt(m, 10) - 1] || m;
-  return `${month} ${parseInt(d, 10)}, ${y}`;
-}
-
 export default function BoatProfilePage() {
   const { user, signOut } = useAuth();
   const router = useRouter();
@@ -128,25 +120,7 @@ export default function BoatProfilePage() {
     ]);
     if (prof) setProfile(prof);
     if (regs) {
-      const now = new Date();
-      const parseDate = (str) => {
-        if (!str) return null;
-        const [m, d, y] = str.split("/");
-        if (!m || !d || !y) return null;
-        return new Date(`${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
-      };
-      const sorted = [...regs].sort((a, b) => {
-        const da = parseDate(a.date);
-        const db = parseDate(b.date);
-        if (!da && !db) return 0;
-        if (!da) return 1;
-        if (!db) return -1;
-        const aUp = da >= now;
-        const bUp = db >= now;
-        if (aUp && !bUp) return -1;
-        if (!aUp && bUp) return 1;
-        return aUp ? da - db : db - da;
-      });
+      const sorted = sortRegattas(regs);
       setRegattas(sorted);
     }
     setLoading(false);
@@ -279,7 +253,7 @@ export default function BoatProfilePage() {
             <div key={reg.id} className="bg-white rounded-2xl overflow-hidden" style={{ boxShadow: "0 1px 6px rgba(0,0,0,0.07)" }}>
               <div className="px-4 pt-4 pb-3">
                 {reg.date && (
-                  <p className="text-[12px] text-gray-400 mb-0.5">{formatRegattaDate(reg.date)}</p>
+                  <p className="text-[12px] text-gray-400 mb-0.5">{formatRegattaRange(reg)}</p>
                 )}
                 <p className="text-[17px] font-bold text-gray-900 mb-0.5">{reg.name}</p>
                 {(reg.location || reg.venue) && (

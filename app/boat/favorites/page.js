@@ -7,15 +7,8 @@ import BoatNavFooter from "@/app/components/BoatNavFooter";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { notify } from "@/lib/notify";
+import { formatRegattaRange, isUpcomingRegatta, sortRegattas } from "@/lib/regatta-dates";
 import { MessageLink, MessageHint } from "@/app/components/MessageLink";
-
-function formatRegattaDate(str) {
-  if (!str) return "";
-  const [m, d, y] = str.split("/");
-  if (!m || !d || !y) return str;
-  const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  return `${months[parseInt(m,10)-1] || m} ${parseInt(d,10)}, ${y}`;
-}
 
 function RaceInviteModal({ crew, regattas, onClose }) {
   const [selectedPosition, setSelectedPosition] = useState(null);
@@ -55,7 +48,7 @@ function RaceInviteModal({ crew, regattas, onClose }) {
   const openPositions = regattas.flatMap((r) =>
     (r.regatta_positions || [])
       .filter((p) => p.status === "open")
-      .map((p) => ({ ...p, regattaId: r.id, regattaName: r.name, regattaDate: r.date }))
+      .map((p) => ({ ...p, regattaId: r.id, regattaName: r.name, regattaDate: formatRegattaRange(r) }))
   );
 
   return (
@@ -100,7 +93,7 @@ function RaceInviteModal({ crew, regattas, onClose }) {
                     style={{ borderColor: isSelected ? "#0161F0" : "#e8e8e8", backgroundColor: isSelected ? "#f0f4ff" : "#fff" }}>
                     <div className="flex-1 min-w-0">
                       <p className="text-[14px] font-semibold text-gray-900 truncate">{pos.regattaName}</p>
-                      {pos.regattaDate && <p className="text-[12px] text-gray-400">{formatRegattaDate(pos.regattaDate)}</p>}
+                      {pos.regattaDate && <p className="text-[12px] text-gray-400">{pos.regattaDate}</p>}
                     </div>
                     <span className="text-[13px] px-2.5 py-1 rounded-lg font-semibold flex-shrink-0" style={{ backgroundColor: "#E8EDF8", color: "#111" }}>
                       {pos.role}
@@ -212,14 +205,7 @@ export default function BoatFavoritesPage() {
       supabase.from("regattas").select("*, regatta_positions(*)").eq("boat_id", user.id),
     ]);
     setCrew((favs || []).map((r) => r.crew_profiles).filter(Boolean));
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    const future = (regs || []).filter((r) => {
-      if (!r.date) return true;
-      const [m, d, y] = r.date.split("/");
-      if (!m || !d || !y) return true;
-      return new Date(`${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`) >= now;
-    });
+    const future = sortRegattas((regs || []).filter((r) => isUpcomingRegatta(r)));
     setRegattas(future);
     setLoading(false);
   }
